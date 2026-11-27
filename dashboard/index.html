@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Token Radar — pre-token protocols ranked by implied launch value</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <p class="kicker">TOKEN RADAR · MODEL RADAR-2</p>
+    <h1>Protocols with no token yet, ranked by what a launch would be worth</h1>
+    <p class="sub">Every row records no token in the snapshot. Implied value is this radar's own model, built only from the snapshot's figures — never a prediction that a token will launch, and never a promise of an airdrop.</p>
+    <p class="meta" id="meta">Loading the sealed snapshot…</p>
+  </div>
+</header>
+<main class="wrap">
+  <section class="stats" id="stats" aria-label="Board statistics"></section>
+  <nav class="tabs" aria-label="Views">
+    <button type="button" data-tab="board" class="on">Pre-token board</button>
+    <button type="button" data-tab="live">Live tokens</button>
+    <button type="button" data-tab="model">The model</button>
+  </nav>
+  <section id="view-board">
+    <div class="filters" role="search">
+      <input id="q" type="search" placeholder="Search name or slug…" aria-label="Search protocols">
+      <select id="f-category" aria-label="Filter by category"><option value="all">All categories</option></select>
+      <select id="f-chain" aria-label="Filter by chain"><option value="all">All chains</option></select>
+      <select id="f-tvl" aria-label="Minimum TVL">
+        <option value="0">Any TVL</option>
+        <option value="5000000">TVL ≥ $5M</option>
+        <option value="50000000">TVL ≥ $50M (watchlist floor)</option>
+        <option value="100000000">TVL ≥ $100M</option>
+        <option value="500000000">TVL ≥ $500M</option>
+        <option value="1000000000">TVL ≥ $1B</option>
+      </select>
+      <label class="check"><input id="f-watchlist" type="checkbox"> Watchlist only</label>
+      <select id="f-sort" aria-label="Sort the board">
+        <option value="implied">Sort: implied value ↓</option>
+        <option value="tvl">Sort: TVL ↓</option>
+        <option value="growth">Sort: 7-day change ↓</option>
+        <option value="age">Sort: age ↓</option>
+        <option value="name">Sort: name A–Z</option>
+      </select>
+    </div>
+    <p class="count" id="count"></p>
+    <div class="tablewrap">
+      <table id="board-table">
+        <thead><tr>
+          <th>#</th><th>Protocol</th><th>Category</th><th>Chains</th>
+          <th class="num">TVL</th><th class="num">7d</th><th class="num">Age</th>
+          <th class="num">Implied value</th><th class="num">Multiple</th>
+        </tr></thead>
+        <tbody id="board-body"></tbody>
+      </table>
+    </div>
+    <p class="hint">Click a row for the detail view: the model's arithmetic, the farm plan and the category comparables. Rows marked WL are on the snapshot's watchlist.</p>
+  </section>
+  <section id="view-live" hidden>
+    <p class="lede">These protocols already have a token trading, so the board never ranks them. They are the comparables: their market caps, against their TVL, are what the model's multiples are built from.</p>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Protocol</th><th>Category</th><th class="num">TVL</th><th class="num">Market cap</th><th class="num">Mcap / TVL</th><th class="num">7d</th></tr></thead>
+        <tbody id="live-body"></tbody>
+      </table>
+    </div>
+  </section>
+  <section id="view-model" hidden>
+    <div id="model-body"></div>
+  </section>
+</main>
+<aside id="drawer" hidden aria-label="Protocol detail"></aside>
+<footer class="wrap">
+  <p>Source: a sealed DefiLlama snapshot fetched once for this competition; every figure on this page comes from it. “Records no token” means the snapshot's record carries no market cap, CoinGecko id or symbol — a protocol may still have a token the record does not carry. Implied values are the entry's own claim, not a valuation and not investment advice. Farming a protocol costs gas and locks capital, and no farm plan guarantees a token.</p>
+</footer>
+<script src="../data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
