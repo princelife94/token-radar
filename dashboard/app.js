@@ -36,6 +36,42 @@
   }
   function fmtMult(n) { return '×' + n.toFixed(3); }
 
+  // --- uncertainty: a plausible range and a confidence level, from the same model --
+  // The multiple a row earns is its category median shrunk halfway toward the global
+  // median. The range spans the two multiples the model averages between, so it is
+  // wide exactly when the category's own comparables disagree with the market average.
+  // With no category median of its own the row uses the global median and gets a ±25%
+  // band. Board.json keeps the single point value; the range is presentation only.
+  function multipleEntry(category) {
+    var found = null;
+    DATA.multiples.forEach(function (x) { if (x.category === category) found = x; });
+    return found;
+  }
+  function rangeOf(row) {
+    var entry = multipleEntry(row.category);
+    var lo, hi;
+    // The category median counts only when the model itself trusts it: at least
+    // min_category_samples comparables. Fewer than that and the model uses the
+    // global median, so the range is a ±25% band instead of spanning a median
+    // the model rejected.
+    if (entry && entry.median !== null && entry.samples >= MODEL.min_category_samples && entry.median !== DATA.global_multiple) {
+      var a = Math.min(entry.median, DATA.global_multiple) / row.base_multiple;
+      var b = Math.max(entry.median, DATA.global_multiple) / row.base_multiple;
+      lo = row.implied_value_usd * a; hi = row.implied_value_usd * b;
+    } else {
+      lo = row.implied_value_usd * 0.75; hi = row.implied_value_usd * 1.25;
+    }
+    return { lo: Math.max(1, Math.round(lo)), hi: Math.max(1, Math.round(hi)) };
+  }
+  function confidenceOf(row) {
+    var entry = multipleEntry(row.category);
+    var samples = entry ? entry.samples : 0;
+    if (samples >= 10) return { level: 'High', cls: 'conf-high', dot: '●' };
+    if (samples >= 3) return { level: 'Medium', cls: 'conf-med', dot: '●' };
+    return { level: 'Low', cls: 'conf-low', dot: '●' };
+  }
+  function fmtRange(r) { return fmtUsd(r.lo) + ' – ' + fmtUsd(r.hi); }
+
   // --- the model, recomputed in the page -------------------------------------
   function impliedOf(row) {
     var growth = Math.min(MODEL.growth_cap, Math.max(MODEL.growth_floor, row.change_7d === null || row.change_7d === undefined ? 0 : row.change_7d));
@@ -170,13 +206,16 @@
 
   // --- render -----------------------------------------------------------------
   function renderMeta() {
-    $('meta').textContent = 'Snapshot ' + DATA.as_of + ' · ' + esc(DATA.source) + ' · watchlist floor ' + fmtUsd(DATA.floor_usd) + ' · model ' + esc(DATA.model_version);
+    var asOf = Date.parse(DATA.as_of + 'T00:00:00Z');
+    var ageDays = Number.isFinite(asOf) ? Math.max(0, Math.floor((Date.now() - asOf) / 86400000)) : null;
+    var ageText = ageDays === null ? 'snapshot ' + DATA.as_of : 'snapshot ' + DATA.as_of + ' · ' + ageDays + ' day' + (ageDays === 1 ? '' : 's') + ' old';
+    $('meta').textContent = ageText + ' · ' + esc(DATA.source) + ' · watchlist floor ' + fmtUsd(DATA.floor_usd) + ' · model ' + esc(DATA.model_version);
     var total = DATA.rows.reduce(function (n, r) { return n + r.implied_value_usd; }, 0);
     $('stats').innerHTML =
-      '<div class="stat"><b>' + DATA.board_size + '</b><span>protocols ranked</span></div>' +
-      '<div class="stat"><b>' + DATA.watchlist_size + ' / ' + DATA.watchlist_size + '</b><span>watchlist covered</span></div>' +
-      '<div class="stat"><b>' + fmtUsd(total) + '</b><span>total implied value</span></div>' +
-      '<div class="stat"><b>' + fmtMult(DATA.global_multiple) + '</b><span>global mcap / TVL multiple</span></div>';
+      '<div class="stat"><b>' + DATA.board_size + '</b><span>protocols ranked</span><small>All ' + DATA.watchlist_size + ' watchlist protocols, plus ' + DATA.early_size + ' early ones below the floor.</small></div>' +
+      '<div class="stat"><b>' + DATA.watchlist_size + ' / ' + DATA.watchlist_size + '</b><span>watchlist covered</span><small>Every protocol the snapshot names as pre-token at $50M+ TVL is ranked.</small></div>' +
+      '<div class="stat"><b>' + fmtUsd(total) + '</b><span>total implied value</span><small>The sum of the modeled values of all ' + DATA.board_size + ' ranked protocols — not a market total.</small></div>' +
+      '<div class="stat"><b>' + fmtMult(DATA.global_multiple) + '</b><span>global mcap / TVL multiple</span><small>What $1 of TVL is worth, on average, across tokens that already trade: the median market cap per $1 of TVL.</small></div>';
   }
   function renderFilters() {
     var cats = {}, chains = {};
@@ -193,25 +232,121 @@
       var o = document.createElement('option'); o.value = c; o.textContent = c + ' (' + chains[c] + ')'; chainSel.appendChild(o);
     });
   }
+  function renderScatter() {
+    var svg = $('scatter');
+    var W = 1040, H = 150, PL = 64, PR = 14, PT = 14, PB = 34;
+    var rows = DATA.rows;
+    var xs = rows.map(function (r) { return Math.log10(Math.max(1, r.tvl_usd)); });
+    var ys = rows.map(function (r) { return Math.log10(Math.max(1, r.implied_value_usd)); });
+    var x0 = Math.floor(Math.min.apply(null, xs)), x1 = Math.ceil(Math.max.apply(null, xs));
+    var y0 = Math.floor(Math.min.apply(null, ys)), y1 = Math.ceil(Math.max.apply(null, ys));
+    function X(v) { return PL + (v - x0) / (x1 - x0) * (W - PL - PR); }
+    function Y(v) { return H - PB - (v - y0) / (y1 - y0) * (H - PT - PB); }
+    var s = '';
+    var i;
+    for (i = x0; i <= x1; i++) {
+      var anchor = i === x0 ? 'start' : i === x1 ? 'end' : 'middle';
+      s += '<line x1="' + X(i) + '" y1="' + PT + '" x2="' + X(i) + '" y2="' + (H - PB) + '" stroke="#223047" stroke-width="1"/>' +
+        '<text x="' + X(i) + '" y="' + (H - 12) + '" fill="#8fa0b8" font-size="11" text-anchor="' + anchor + '">' + fmtUsd(Math.pow(10, i)) + '</text>';
+    }
+    for (i = y0; i <= y1; i++) {
+      s += '<line x1="' + PL + '" y1="' + Y(i) + '" x2="' + (W - PR) + '" y2="' + Y(i) + '" stroke="#223047" stroke-width="1"/>' +
+        '<text x="' + (PL - 8) + '" y="' + (Y(i) + 4) + '" fill="#8fa0b8" font-size="11" text-anchor="end">' + fmtUsd(Math.pow(10, i)) + '</text>';
+    }
+    rows.forEach(function (r) {
+      var conf = confidenceOf(r);
+      var fill = conf.cls === 'conf-high' ? '#f5b942' : conf.cls === 'conf-med' ? '#6ea8fe' : '#5b6b82';
+      s += '<circle cx="' + X(Math.log10(Math.max(1, r.tvl_usd))).toFixed(1) + '" cy="' + Y(Math.log10(Math.max(1, r.implied_value_usd))).toFixed(1) +
+        '" r="' + (r.rank <= 8 ? 5 : 3) + '" fill="' + fill + '" data-slug="' + esc(r.slug) + '" style="cursor:pointer"><title>' +
+        esc(r.name) + ' — TVL ' + fmtUsd(r.tvl_usd) + ', implied ' + fmtUsd(r.implied_value_usd) + ' (range ' + fmtRange(rangeOf(r)) + ')</title></circle>';
+    });
+    // Top labels, stacked at the right with leader lines: the top points sit in
+    // a tight cluster, so labels next to their points would collide with each other.
+    rows.slice(0, 4).forEach(function (r, i) {
+      var x = X(Math.log10(Math.max(1, r.tvl_usd))), y = Y(Math.log10(Math.max(1, r.implied_value_usd)));
+      var label = '#' + r.rank + ' ' + r.name;
+      var ly = PT + 14 + i * 20;
+      var lw = label.length * 7.2;
+      var lx = W - PR;
+      s += '<line x1="' + (lx - lw - 8).toFixed(1) + '" y1="' + (ly - 4) + '" x2="' + x.toFixed(1) + '" y2="' + y.toFixed(1) + '" stroke="#5b6b82" stroke-width="1"/>' +
+        '<text x="' + lx + '" y="' + ly + '" fill="#e6e9ef" font-size="12" font-weight="700" text-anchor="end">' + esc(label) + '</text>';
+    });
+    svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+    svg.innerHTML = s;
+    // One click handler on the chart, not per dot: the top points overlap, so a
+    // dot under another dot would never receive its own click. The click picks
+    // the nearest point within 14 SVG units.
+    svg.addEventListener('click', function (e) {
+      var rect = svg.getBoundingClientRect();
+      var px = (e.clientX - rect.left) / rect.width * W;
+      var py = (e.clientY - rect.top) / rect.height * H;
+      var best = null, bestD = 14;
+      rows.forEach(function (r) {
+        var x = X(Math.log10(Math.max(1, r.tvl_usd))), y = Y(Math.log10(Math.max(1, r.implied_value_usd)));
+        var d = Math.hypot(px - x, py - y);
+        if (d < bestD) { bestD = d; best = r; }
+      });
+      if (!best) return;
+      select(best.slug);
+      var tr = document.querySelector('#board-body tr[data-slug="' + best.slug + '"]');
+      if (tr) tr.scrollIntoView({ block: 'center' });
+    });
+  }
+  function renderChips() {
+    var chips = [];
+    if (state.q) chips.push({ key: 'q', label: 'Search: “' + state.q + '”' });
+    if (state.category !== 'all') chips.push({ key: 'category', label: 'Category: ' + state.category });
+    if (state.chain !== 'all') chips.push({ key: 'chain', label: 'Chain: ' + state.chain });
+    if (state.tvl) chips.push({ key: 'tvl', label: 'TVL ≥ ' + fmtUsd(state.tvl) });
+    if (state.wl) chips.push({ key: 'wl', label: 'Watchlist only' });
+    if (state.sort !== 'implied') chips.push({ key: 'sort', label: 'Sort: ' + state.sort });
+    $('chips').innerHTML = chips.map(function (c) {
+      return '<span class="chip">' + esc(c.label) + '<button type="button" data-chip="' + c.key + '" aria-label="Remove filter ' + esc(c.label) + '">×</button></span>';
+    }).join('') + (chips.length ? '<button type="button" class="chip-clear" id="chip-clear-all">Clear all</button>' : '');
+    $('chips').querySelectorAll('[data-chip]').forEach(function (b) {
+      b.addEventListener('click', function () { clearFilter(b.getAttribute('data-chip')); });
+    });
+    var all = $('chip-clear-all');
+    if (all) all.addEventListener('click', clearAllFilters);
+  }
+  function clearFilter(key) {
+    if (key === 'q') state.q = '';
+    if (key === 'category') state.category = 'all';
+    if (key === 'chain') state.chain = 'all';
+    if (key === 'tvl') state.tvl = 0;
+    if (key === 'wl') state.wl = false;
+    if (key === 'sort') state.sort = 'implied';
+    writeHash(); renderAll();
+  }
+  function clearAllFilters() {
+    state.q = ''; state.category = 'all'; state.chain = 'all'; state.tvl = 0; state.wl = false; state.sort = 'implied';
+    writeHash(); renderAll();
+  }
   function renderBoard() {
     var rows = filteredRows();
     $('count').textContent = rows.length + ' of ' + DATA.board_size + ' protocols shown' + (state.wl ? ' · watchlist only' : '');
     var html = rows.map(function (r) {
       var g = r.change_7d, cls = g === null ? '' : (g >= 0 ? 'up' : 'down');
+      var range = rangeOf(r), conf = confidenceOf(r);
+      var chains = (r.chains || []);
       return '<tr data-slug="' + esc(r.slug) + '"' + (state.selected === r.slug ? ' class="sel"' : '') + '>' +
-        '<td>' + r.rank + '</td>' +
+        '<td class="rank">' + r.rank + '</td>' +
         '<td><strong>' + esc(r.name) + '</strong>' + (isWatchlist(r) ? '<span class="wl">WL</span>' : '') + '<br><span style="color:var(--faint);font-size:12px">' + esc(r.slug) + '</span></td>' +
-        '<td>' + esc(r.category || '—') + '</td>' +
-        '<td>' + esc((r.chains || []).slice(0, 2).join(', ')) + ((r.chains || []).length > 2 ? ' +' + (r.chains.length - 2) : '') + '</td>' +
+        '<td class="trunc" title="' + esc(r.category || '—') + ' — click to expand">' + esc(r.category || '—') + '</td>' +
+        '<td class="trunc" title="' + esc(chains.join(', ')) + ' — click to expand">' + esc(chains.slice(0, 2).join(', ')) + (chains.length > 2 ? ' +' + (chains.length - 2) : '') + '</td>' +
         '<td class="num">' + fmtUsd(r.tvl_usd) + '</td>' +
         '<td class="num ' + cls + '">' + fmtPct(g) + '</td>' +
         '<td class="num">' + fmtAge(r.age_days) + '</td>' +
-        '<td class="num"><strong>' + fmtUsd(r.implied_value_usd) + '</strong></td>' +
+        '<td class="num imp" title="Modeled estimate — plausible range ' + fmtRange(range) + ', confidence ' + conf.level + '"><strong>' + fmtUsd(r.implied_value_usd) + '</strong> <span class="' + conf.cls + '" title="Confidence ' + conf.level + '">' + conf.dot + '</span><br><span class="range">~' + fmtRange(range) + '</span></td>' +
         '<td class="num">' + fmtMult(r.base_multiple) + '</td></tr>';
     }).join('');
     $('board-body').innerHTML = html || '<tr><td colspan="9">No protocols match these filters.</td></tr>';
     $('board-body').querySelectorAll('tr[data-slug]').forEach(function (tr) {
-      tr.addEventListener('click', function () { select(tr.getAttribute('data-slug')); });
+      tr.addEventListener('click', function (e) {
+        var cell = e.target.closest ? e.target.closest('td.trunc') : null;
+        if (cell) { cell.classList.toggle('open'); return; }
+        select(tr.getAttribute('data-slug'));
+      });
     });
   }
   function renderLive() {
@@ -267,6 +402,8 @@
     var match = recomputed === row.implied_value_usd;
     var steps = farmSteps(row);
     var base = row.tvl_usd * row.base_multiple;
+    var range = rangeOf(row), conf = confidenceOf(row);
+    var entry = multipleEntry(row.category);
     var mult = DATA.multiples.filter(function (x) { return x.category === row.category; })[0];
     var comps = DATA.live.filter(function (x) { return x.category === row.category; }).slice(0, 2);
     d.innerHTML =
@@ -275,15 +412,22 @@
       '<h2>' + esc(row.name) + '</h2>' +
       '<p class="note">' + esc(row.category || 'Uncategorised') + ' · ' + esc((row.chains || []).join(', ') || 'no chain listed') + ' · tracked since ' + esc(row.listed_at || 'unknown') + '</p>' +
       '<p class="big">' + fmtUsd(row.implied_value_usd) + '</p>' +
+      '<p class="range-line">Plausible range <strong>' + fmtRange(range) + '</strong> · confidence <span class="' + conf.cls + '">' + conf.dot + ' ' + conf.level + '</span></p>' +
+      '<p class="note">A modeled estimate, not a price. ' + (entry && entry.median !== null && entry.samples >= MODEL.min_category_samples ? 'The range spans the two multiples the model averages — the category median (' + fmtMult(entry.median) + ', ' + entry.samples + ' comparables) and the global median (' + fmtMult(DATA.global_multiple) + '). ' : 'This category has too few trading comparables of its own (' + (entry ? entry.samples : 0) + '), so the model uses the global median (' + fmtMult(DATA.global_multiple) + ') and the range is a ±25% band. ') + (conf.level === 'Low' ? 'Confidence is Low because this category has few or no trading comparables of its own, so the estimate leans on the market average.' : conf.level === 'Medium' ? 'Confidence is Medium: the category has some comparables, but the median is still one summary of a spread.' : 'Confidence is High: the category has many trading comparables behind its median.') + '</p>' +
       '<p class="ok">' + (match ? '✓ The page recomputes this value from the snapshot figures and it matches board.json.' : '⚠ Recomputed ' + fmtUsd(recomputed) + ' — differs from board.json.') + '</p>' +
-      '<h3>The arithmetic</h3><dl>' +
+      '<h3>Observed — from the snapshot</h3><dl>' +
       '<dt>TVL</dt><dd>' + fmtUsd(row.tvl_usd) + '</dd>' +
+      '<dt>7-day change</dt><dd>' + fmtPct(row.change_7d) + '</dd>' +
+      '<dt>Age</dt><dd>' + fmtAge(row.age_days) + '</dd>' +
+      '<dt>Chains</dt><dd>' + (row.chains || []).length + '</dd></dl>' +
+      '<h3>Modeled — radar-2’s estimate</h3><dl>' +
       '<dt>Category multiple</dt><dd>' + fmtMult(row.base_multiple) + (mult ? ' (' + esc(row.category) + ', ' + mult.samples + ' trading token' + (mult.samples === 1 ? '' : 's') + ')' : ' (global median)') + '</dd>' +
       '<dt>Base value</dt><dd>' + fmtUsd(base) + '</dd>' +
       '<dt>Growth (7d ' + fmtPct(row.change_7d) + ')</dt><dd>' + fmtMult(row.growth_multiplier) + '</dd>' +
       '<dt>Maturity (' + fmtAge(row.age_days) + ')</dt><dd>' + fmtMult(row.maturity_multiplier) + '</dd>' +
       '<dt>Chain breadth (' + (row.chains || []).length + ' chains)</dt><dd>' + fmtMult(row.chain_multiplier) + '</dd>' +
-      '<dt>Implied value</dt><dd><strong>' + fmtUsd(row.implied_value_usd) + '</strong></dd></dl>' +
+      '<dt>Implied value</dt><dd><strong>' + fmtUsd(row.implied_value_usd) + '</strong></dd>' +
+      '<dt>Plausible range</dt><dd>' + fmtRange(range) + '</dd></dl>' +
       '<h3>Farm plan — 7 steps</h3><ol>' +
       steps.map(function (s) {
         var cut = s.lastIndexOf(' Cost: ');
@@ -313,6 +457,8 @@
     $('f-sort').value = state.sort;
     renderMeta();
     renderTabs();
+    renderScatter();
+    renderChips();
     renderBoard();
     renderDrawer();
   }
@@ -326,12 +472,13 @@
   $('f-tvl').value = String(state.tvl);
   $('f-watchlist').checked = state.wl;
   $('f-sort').value = state.sort;
-  $('q').addEventListener('input', function () { state.q = $('q').value; writeHash(); renderBoard(); });
-  $('f-category').addEventListener('change', function () { state.category = $('f-category').value; writeHash(); renderBoard(); });
-  $('f-chain').addEventListener('change', function () { state.chain = $('f-chain').value; writeHash(); renderBoard(); });
-  $('f-tvl').addEventListener('change', function () { state.tvl = Number($('f-tvl').value) || 0; writeHash(); renderBoard(); });
-  $('f-watchlist').addEventListener('change', function () { state.wl = $('f-watchlist').checked; writeHash(); renderBoard(); });
-  $('f-sort').addEventListener('change', function () { state.sort = $('f-sort').value; writeHash(); renderBoard(); });
+  $('q').addEventListener('input', function () { state.q = $('q').value; writeHash(); renderBoard(); renderChips(); });
+  $('f-category').addEventListener('change', function () { state.category = $('f-category').value; writeHash(); renderBoard(); renderChips(); });
+  $('f-chain').addEventListener('change', function () { state.chain = $('f-chain').value; writeHash(); renderBoard(); renderChips(); });
+  $('f-tvl').addEventListener('change', function () { state.tvl = Number($('f-tvl').value) || 0; writeHash(); renderBoard(); renderChips(); });
+  $('f-watchlist').addEventListener('change', function () { state.wl = $('f-watchlist').checked; writeHash(); renderBoard(); renderChips(); });
+  $('f-sort').addEventListener('change', function () { state.sort = $('f-sort').value; writeHash(); renderBoard(); renderChips(); });
+  $('f-clear').addEventListener('click', clearAllFilters);
   document.querySelectorAll('.tabs button').forEach(function (b) {
     b.addEventListener('click', function () { state.tab = b.getAttribute('data-tab'); writeHash(); renderTabs(); });
   });

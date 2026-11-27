@@ -17,12 +17,24 @@
 </header>
 <main class="wrap">
   <section class="stats" id="stats" aria-label="Board statistics"></section>
+  <details class="method" id="method">
+    <summary>How to read this board — inputs, formula, assumptions, and what the numbers are not</summary>
+    <p><strong>Observed (from the snapshot):</strong> TVL, the 7-day TVL change, the chains, the category and the age are DefiLlama's own figures for each protocol. <strong>Modeled (this radar's estimate):</strong> the implied value and the multiple are radar-2's calculation, not a market price — no token exists to price.</p>
+    <p><strong>Formula:</strong> implied = TVL × category multiple × growth × maturity × chains. The category multiple is the median market-cap-per-$1-of-TVL of that category's tokens that already trade (at least 3 of them), shrunk halfway toward the global median; categories with fewer comparables use the global median.</p>
+    <p><strong>Uncertainty:</strong> every implied value is shown with a plausible range and a confidence level. The range spans the two multiples the model averages between — the category median and the global median — so a wide range means the category's own comparables disagree with the market average. When a category has fewer than 3 comparables of its own, the model uses the global median and the range is a ±25% band. A value like $645M is a point on a wide band, not a precise price.</p>
+    <p><strong>Assumptions:</strong> the model assumes a launch would be worth what comparable tokens are worth per $1 of TVL, that the protocol's record stays as it is, and that growth, age and chain breadth each move the value a little. It does not predict whether or when a token launches.</p>
+  </details>
   <nav class="tabs" aria-label="Views">
     <button type="button" data-tab="board" class="on">Pre-token board</button>
     <button type="button" data-tab="live">Live tokens</button>
     <button type="button" data-tab="model">The model</button>
   </nav>
   <section id="view-board">
+    <div class="overview" id="overview">
+      <h2>Overview — implied value against TVL</h2>
+      <p class="ov-note">Each dot is a ranked protocol. The top 4 are labelled at the right. Click a dot to open that protocol. Axes are logarithmic; a protocol above the diagonal earns more per $1 of TVL than the market median.</p>
+      <svg id="scatter" role="img" aria-label="Scatter chart of implied value against TVL"></svg>
+    </div>
     <div class="filters" role="search">
       <input id="q" type="search" placeholder="Search name or slug…" aria-label="Search protocols">
       <select id="f-category" aria-label="Filter by category"><option value="all">All categories</option></select>
@@ -43,7 +55,9 @@
         <option value="age">Sort: age ↓</option>
         <option value="name">Sort: name A–Z</option>
       </select>
+      <button type="button" id="f-clear" class="clear">Clear filters</button>
     </div>
+    <div class="chips" id="chips" aria-label="Active filters"></div>
     <p class="count" id="count"></p>
     <div class="tablewrap">
       <table id="board-table">
@@ -55,7 +69,7 @@
         <tbody id="board-body"></tbody>
       </table>
     </div>
-    <p class="hint">Click a row for the detail view: the model's arithmetic, the farm plan and the category comparables. Rows marked WL are on the snapshot's watchlist.</p>
+    <p class="hint">Click a row for the detail view: the model's arithmetic, the farm plan and the category comparables. Rows marked WL are on the snapshot's watchlist. <strong>Observed:</strong> TVL, 7-day change and age come straight from the snapshot. <strong>Modeled:</strong> implied value, multiple, range and confidence are this radar's estimates — hover an implied value to see its plausible range.</p>
   </section>
   <section id="view-live" hidden>
     <p class="lede">These protocols already have a token trading, so the board never ranks them. They are the comparables: their market caps, against their TVL, are what the model's multiples are built from.</p>
